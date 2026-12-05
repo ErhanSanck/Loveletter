@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Aşk Mektubu - 2 Kişilik</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:system-ui,sans-serif;background:radial-gradient(circle at top,#5a1530,#17070f 75%);color:#fbeee6;min-height:100vh;padding:14px}
+main{max-width:480px;margin:auto}
+h1{font-family:Georgia,serif;text-align:center;color:#f2c879;margin:8px 0 14px}
+.box{background:#ffffff12;border:1px solid #f2c87940;border-radius:14px;padding:12px;margin-bottom:10px}
+input,select,button{width:100%;font:inherit;padding:12px;border-radius:10px;border:1px solid #f2c87966;margin-top:8px}
+input,select{background:#fff;color:#222}
+button{background:#f2c879;color:#3a0d1f;font-weight:700;cursor:pointer}
+button:disabled{opacity:.4}
+.alt{background:transparent;color:#f2c879}
+.row{display:flex;gap:10px;justify-content:center;align-items:center;flex-wrap:wrap}
+.card{width:132px;min-height:188px;margin:0;border-radius:12px;background:#fff6e8;color:#3a0d1f;border:3px solid #b8863b;display:flex;flex-direction:column;align-items:center;justify-content:space-between;padding:8px;font-size:12px;animation:in .45s ease}
+.card b{font-size:15px}.card i{font-size:38px;font-style:normal}.card .v{align-self:flex-start;font-size:20px;font-weight:800}
+.card.sel{outline:4px solid #4ade80;transform:translateY(-6px)}
+.back{width:62px;height:88px;border-radius:8px;background:repeating-linear-gradient(45deg,#8e2347,#8e2347 6px,#741a38 6px,#741a38 12px);border:2px solid #f2c879;display:inline-block}
+.chip{display:inline-block;background:#00000055;border-radius:20px;padding:3px 9px;margin:2px;font-size:12px}
+#fly{position:fixed;left:50%;top:45%;pointer-events:none;opacity:0;margin:-44px 0 0 -31px;z-index:5}
+#fly.up{animation:up .8s ease}#fly.down{animation:down .8s ease}
+@keyframes up{0%{opacity:1}100%{opacity:0;transform:translateY(-35vh) rotate(25deg)}}
+@keyframes down{0%{opacity:1}100%{opacity:0;transform:translateY(40vh) rotate(-25deg)}}
+@keyframes in{from{opacity:0;transform:translateY(30px) rotateY(90deg)}}
+#log{font-size:13px;max-height:140px;overflow:auto;line-height:1.7}
+.note{background:#f2c879;color:#3a0d1f;font-weight:600}
+.code{font-size:34px;letter-spacing:6px;text-align:center;font-weight:800;color:#f2c879}
+</style>
+</head>
+<body>
+<main>
+<h1>💌 Aşk Mektubu</h1>
+<section id="lobby" class="box">
+  <input id="name" maxlength="14" placeholder="Adın">
+  <button id="create">Oda Kur</button>
+  <input id="code" maxlength="6" placeholder="Oda kodu" autocapitalize="characters">
+  <button id="join" class="alt">Odaya Katıl</button>
+  <p id="status" style="margin-top:10px;text-align:center"></p>
+</section>
+<section id="game" hidden></section>
+</main>
+<div id="fly" class="back"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script id="engine">
+// ---------- OYUN MOTORU (yalnızca kurucu telefonda çalışır) ----------
+const CARDS=[
+ ['Casus','🕵️','Tur sonunda yalnız sen Casus kullandıysan +1 jeton.',2],
+ ['Muhafız','🛡️','Rakibin kartını tahmin et; bilirsen elenir.',6],
+ ['Rahip','🙏','Rakibin eline bak.',2],
+ ['Baron','⚔️','Kartları karşılaştır; düşük olan elenir.',2],
+ ['Hizmetçi','🧹','Sıradaki turuna kadar korunursun.',2],
+ ['Prens','🤴','Bir oyuncu elini atıp yeni kart çeker.',2],
+ ['Şansölye','📜','2 kart çek, birini tut, kalanı destenin altına koy.',2],
+ ['Kral','👑','Rakiple ellerini takas et.',1],
+ ['Kontes','💃','Elinde Kral veya Prens varsa bunu oynamalısın.',1],
+ ['Prenses','👸','Oynar veya atarsan elenirsin.',1]];
+const Engine={
+ create(names){const s={names,tokens:[0,0],round:0,first:0,log:[],events:[]};this.newRound(s);return s},
+ newRound(s){
+  const d=[];CARDS.forEach((c,v)=>{for(let i=0;i<c[3];i++)d.push(v)});
+  for(let i=d.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[d[i],d[j]]=[d[j],d[i]]}
+  Object.assign(s,{deck:d,aside:d.pop(),open:[d.pop(),d.pop(),d.pop()],hands:[[d.pop()],[d.pop()]],
+   piles:[[],[]],safe:[false,false],out:[false,false],turn:s.first,phase:'draw',ready:[false,false],winners:[],matchWinner:null});
+  s.round++;s.log.push(`— ${s.round}. tur başladı. Başlayan: ${s.names[s.turn]} —`)
+ },
+ allowed(h){return h.includes(8)&&(h.includes(5)||h.includes(7))?[8]:h},
+ act(s,p,a){
+  s.events=[];
+  if(a.type==='next'){
+   if(s.phase!=='end')return;
+   s.ready[p]=true;
+   if(s.ready[0]&&s.ready[1]){if(s.matchWinner!==null){s.tokens=[0,0];s.round=0;s.log=[]}this.newRound(s)}
+   return;
+  }
+  if(p!==s.turn)return;
+  const o=1-p,h=s.hands[p],me=s.names[p],op=s.names[o];
+  const say=t=>s.log.push(t),tell=(to,text)=>s.events.push({to,type:'secret',text});
+  const fx=who=>s.events.push({to:1-who,type:'draw'});
+  if(a.type==='draw'&&s.phase==='draw'){
+   h.push(s.deck.pop());s.phase='play';fx(p);say(`${me} kart çekti.`);return;
+  }
+  if(a.type==='keep'&&s.phase==='chancellor'){
+   if(!Number.isInteger(a.index)||a.index<0||a.index>=h.length)return;
+   const kept=h.splice(a.index,1)[0];
+   const rest=h.splice(0);if(a.swap)rest.reverse();
+   rest.forEach(c=>s.deck.unshift(c));h.push(kept);
+   say(`${me} bir kart tuttu, kalanı destenin altına koydu.`);return this.finish(s);
+  }
+  if(a.type!=='play'||s.phase!=='play')return;
+  const c=h[a.index];
+  if(c===undefined||!this.allowed(h).includes(c))return;
+  const blocked=s.safe[o];
+  if(c===1&&!blocked&&!(Number.isInteger(a.guess)&&a.guess>=0&&a.guess<=9&&a.guess!==1))return;
+  h.splice(a.index,1);s.piles[p].push(c);say(`${me}, ${CARDS[c][0]} oynadı.`);
+  if([1,2,3,7].includes(c)&&blocked)say(`${op} korunuyor, kartın etkisi olmadı.`);
+  else if(c===1){
+   say(`${me} tahmin etti: ${CARDS[a.guess][0]}`);
+   if(s.hands[o][0]===a.guess){say('Tahmin doğru!');this.kill(s,o)}else say('Tahmin yanlış.');
+  }
+  else if(c===2)tell(p,`${op} elinde: ${CARDS[s.hands[o][0]][0]} (${s.hands[o][0]})`);
+  else if(c===3){
+   const x=h[0],y=s.hands[o][0];
+   tell(p,`Sen: ${CARDS[x][0]} — ${op}: ${CARDS[y][0]}`);tell(o,`Sen: ${CARDS[y][0]} — ${me}: ${CARDS[x][0]}`);
+   if(x===y)say('Eşitlik, kimse elenmedi.');else this.kill(s,x<y?p:o);
+  }
+  else if(c===4)s.safe[p]=true;
+  else if(c===5){
+   const t=(a.self||blocked)?p:o,old=s.hands[t].pop();
+   s.piles[t].push(old);say(`${s.names[t]}, ${CARDS[old][0]} kartını attı.`);
+   if(old===9)this.kill(s,t);
+   else{s.hands[t].push(s.deck.length?s.deck.pop():s.aside);fx(t)}
+  }
+  else if(c===6){
+   const n=Math.min(2,s.deck.length);
+   if(n){for(let i=0;i<n;i++)h.push(s.deck.pop());fx(p);s.phase='chancellor';return}
+  }
+  else if(c===7){
+   [s.hands[0],s.hands[1]]=[s.hands[1],s.hands[0]];
+   tell(p,`Yeni kartın: ${CARDS[s.hands[p][0]][0]}`);tell(o,`Eller takas edildi. Yeni kartın: ${CARDS[s.hands[o][0]][0]}`);
+  }
+  else if(c===9)this.kill(s,p);
+  this.finish(s);
+ },
+ kill(s,p){s.out[p]=true;s.piles[p].push(...s.hands[p].splice(0));s.log.push(`${s.names[p]} elendi!`)},
+ finish(s){
+  const alive=[0,1].filter(i=>!s.out[i]);
+  if(alive.length>1&&s.deck.length){s.turn=1-s.turn;s.safe[s.turn]=false;s.phase='draw';return}
+  const best=Math.max(...alive.map(i=>s.hands[i][0]));
+  s.winners=alive.filter(i=>s.hands[i][0]===best);
+  s.winners.forEach(i=>s.tokens[i]++);
+  const spy=alive.filter(i=>s.piles[i].includes(0));
+  if(spy.length===1){s.tokens[spy[0]]++;s.log.push(`${s.names[spy[0]]} Casus jetonu kazandı.`)}
+  s.log.push(`Turu kazanan: ${s.winners.map(i=>s.names[i]).join(' ve ')}`);
+  s.first=s.winners[Math.random()*s.winners.length|0];
+  const[a,b]=s.tokens;
+  if(Math.max(a,b)>=6&&a!==b)s.matchWinner=a>b?0:1;
+  s.phase='end';
+ },
+ // Her oyuncuya yalnızca görmesi gereken bilgi gönderilir
+ view(s,p){const o=1-p;return{me:p,names:s.names,tokens:s.tokens,round:s.round,turn:s.turn,phase:s.phase,
+  hand:s.hands[p],allowed:this.allowed(s.hands[p]),oppCount:s.hands[o].length,oppHand:s.phase==='end'?s.hands[o]:null,
+  deck:s.deck.length,open:s.open,piles:s.piles,safe:s.safe,winners:s.winners,matchWinner:s.matchWinner,ready:s.ready[p],log:s.log.slice(-30)}}
+};
+</script>
+<script>
+// ---------- AĞ + ARAYÜZ ----------
+const $=id=>document.getElementById(id);
+const esc=t=>String(t).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const PREFIX='askmektubu-v1-';
+let peer,conn,state,view,isHost=false,sel=null,notes=[],myName,online=false;
+let token;try{token=sessionStorage.lt||(sessionStorage.lt=Math.random().toString(36).slice(2))}catch(e){token=Math.random().toString(36).slice(2)}
+let guestToken=null;
+const status=t=>$('status').textContent=t;
+
+function start(host){
+ if(!window.Peer)return status('Bağlantı kütüphanesi yüklenemedi. İnterneti kontrol et.');
+ myName=$('name').value.trim()||(host?'Kurucu':'Misafir');
+ const code=host?Array.from({length:6},()=>'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[Math.random()*32|0]).join(''):$('code').value.trim().toUpperCase();
+ if(code.length!==6)return status('6 haneli oda kodunu yaz.');
+ isHost=host;$('create').disabled=$('join').disabled=true;status('Bağlanıyor...');
+ peer=host?new Peer(PREFIX+code):new Peer();
+ peer.on('open',()=>{
+  if(host){$('status').innerHTML=`Bu kodu arkadaşına gönder:<div class="code">${code}</div>Rakip bekleniyor...`}
+  else dial(code);
+ });
+ peer.on('connection',c=>{if(isHost)accept(c)});
+ peer.on('disconnected',()=>{if(!peer.destroyed)setTimeout(()=>!peer.destroyed&&peer.reconnect(),2000)});
+ peer.on('error',e=>{
+  if(!view){status(e.type==='peer-unavailable'?'Oda bulunamadı.':'Bağlantı hatası: '+e.type);if(!state){peer.destroy();$('create').disabled=$('join').disabled=false}}
+ });
+}
+function accept(c){
+ c.on('data',m=>{
+  if(m.type==='hello'){
+   if(guestToken&&guestToken!==m.token){c.send({type:'full'});return}
+   guestToken=m.token;conn=c;online=true;
+   if(!state)state=Engine.create([myName,String(m.name).slice(0,14)]);
+   state.events=[];publish();
+  }else if(c===conn&&m.type==='act'){Engine.act(state,1,m.action);publish()}
+ });
+ c.on('close',()=>{if(c===conn){online=false;render()}});
+}
+function dial(code){
+ const c=conn=peer.connect(PREFIX+code,{reliable:true});
+ const timer=setTimeout(()=>{if(!c.open&&!view)status('Bağlanılamadı. Aynı Wi-Fi veya farklı bir ağ dene.')},15000);
+ c.on('open',()=>{clearTimeout(timer);online=true;c.send({type:'hello',name:myName,token})});
+ c.on('data',m=>{
+  if(m.type==='full')return status('Oda dolu.');
+  if(m.type==='state')receive(m.view,m.events);
+ });
+ c.on('close',()=>{online=false;render();setTimeout(()=>{if(conn===c&&view)dial(code)},3000)});
+}
+function publish(){
+ const ev=state.events;state.events=[];
+ if(conn&&conn.open)conn.send({type:'state',view:Engine.view(state,1),events:ev.filter(e=>e.to===1)});
+ receive(Engine.view(state,0),ev.filter(e=>e.to===0));
+}
+function send(action){
+ sel=null;
+ if(isHost){Engine.act(state,0,action);publish()}
+ else if(conn&&conn.open)conn.send({type:'act',action});
+}
+function receive(v,events){
+ if(view&&v.round!==view.round)notes=[];
+ view=v;sel=null;
+ events.forEach(e=>{if(e.type==='secret')notes.push(e.text);else fly('up')});
+ render();
+}
+function fly(dir){const f=$('fly');f.className='back';void f.offsetWidth;f.className='back '+dir;navigator.vibrate&&navigator.vibrate(40)}
+const face=(v,i,cls='')=>`<button class="card ${cls}" data-i="${i}"><span class="v">${v}</span><i>${CARDS[v][1]}</i><b>${CARDS[v][0]}</b><span>${CARDS[v][2]}</span></button>`;
+const chips=a=>a.map(v=>`<span class="chip">${v} ${CARDS[v][0]}</span>`).join('')||'<span class="chip">—</span>';
+
+function render(){
+ if(!view)return;
+ const v=view,me=v.me,o=1-me,mine=v.turn===me&&v.phase!=='end';
+ $('lobby').hidden=true;const g=$('game');g.hidden=false;
+ let panel='';
+ if(!online)panel='<div class="box note">Rakibin bağlantısı koptu, bekleniyor...</div>';
+ else if(v.phase==='end'){
+  const title=v.matchWinner!==null?`🏆 Oyunu ${esc(v.names[v.matchWinner])} kazandı!`:`Tur: ${v.winners.map(i=>esc(v.names[i])).join(' ve ')} kazandı`;
+  panel=`<div class="box"><b>${title}</b><p>Rakibin eli: ${chips(v.oppHand)}</p><button data-do="next" ${v.ready?'disabled':''}>${v.ready?'Rakip bekleniyor':v.matchWinner!==null?'Yeni Oyun':'Sonraki Tur'}</button></div>`;
+ }else if(!mine)panel=`<div class="box">⏳ Sıra ${esc(v.names[o])} oyuncusunda</div>`;
+ else if(v.phase==='draw')panel='<button data-do="draw">🂠 Kart Çek</button>';
+ else if(v.phase==='chancellor')panel=sel===null?'<div class="box">Tutacağın karta dokun.</div>':
+  `<button data-do="keep">Bunu tut</button>${v.hand.length===3?'<button class="alt" data-do="keepswap">Tut (kalanları ters sırayla koy)</button>':''}`;
+ else if(sel===null)panel='<div class="box">Oynayacağın karta dokun.</div>';
+ else{
+  const c=v.hand[sel];
+  if(c===1&&!v.safe[o])panel=`<select id="guess">${CARDS.map((x,i)=>i===1?'':`<option value="${i}">${i} - ${x[0]}</option>`).join('')}</select><button data-do="play">Tahmin Et</button>`;
+  else if(c===5)panel=`${v.safe[o]?'':'<button data-do="play">Rakibe uygula</button>'}<button class="alt" data-do="self">Kendime uygula</button>`;
+  else panel=`<button data-do="play">${CARDS[c][0]} oyna</button>`;
+ }
+ g.innerHTML=`
+ <div class="box"><b>${esc(v.names[o])}</b> ❤️ ${v.tokens[o]}/6 ${v.safe[o]?'🛡️':''}
+  <div class="row" style="margin:8px">${'<span class="back"></span>'.repeat(v.oppCount)}</div>${chips(v.piles[o])}</div>
+ <div class="box">Tur ${v.round} · Deste: ${v.deck}<br>Açık ayrılanlar: ${chips(v.open)}</div>
+ ${notes.map(n=>`<div class="box note">🔒 ${esc(n)}</div>`).join('')}
+ <div class="box"><b>${esc(v.names[me])}</b> ❤️ ${v.tokens[me]}/6 ${v.safe[me]?'🛡️':''}<br>${chips(v.piles[me])}
+  <div class="row" style="margin-top:10px">${v.hand.map((c,i)=>face(c,i,i===sel?'sel':'')).join('')}</div></div>
+ ${panel}
+ <div class="box" id="log" style="margin-top:10px">${v.log.slice().reverse().map(esc).join('<br>')}</div>`;
+}
+$('game').onclick=e=>{
+ const b=e.target.closest('button');if(!b||!online)return;
+ const v=view,d=b.dataset.do;
+ if(b.dataset.i!==undefined){
+  const i=+b.dataset.i;
+  if(v.turn!==v.me)return;
+  if(v.phase==='play'&&!v.allowed.includes(v.hand[i]))return alert('Kontes kuralı: Kontes kartını oynamalısın.');
+  if(v.phase==='play'||v.phase==='chancellor'){sel=i;render()}
+  return;
+ }
+ if(d==='draw'||d==='next')send({type:d});
+ else if(d==='keep'||d==='keepswap')send({type:'keep',index:sel,swap:d==='keepswap'});
+ else if(d){
+  if(v.hand[sel]===9&&!confirm('Prenses oynarsan elenirsin. Emin misin?'))return;
+  send({type:'play',index:sel,self:d==='self',guess:$('guess')?+$('guess').value:undefined});
+ }
+};
+$('create').onclick=()=>start(true);
+$('join').onclick=()=>start(false);
+addEventListener('beforeunload',e=>{if(view)e.preventDefault()});
+</script>
+</body>
+</html>
