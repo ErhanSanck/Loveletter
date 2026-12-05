@@ -26,12 +26,44 @@ button:disabled{opacity:.4}
 @keyframes up{0%{opacity:1}100%{opacity:0;transform:translateY(-35vh) rotate(25deg)}}
 @keyframes down{0%{opacity:1}100%{opacity:0;transform:translateY(40vh) rotate(-25deg)}}
 @keyframes in{from{opacity:0;transform:translateY(30px) rotateY(90deg)}}
+.table{background:radial-gradient(ellipse,#1f7a4d,#0d3d28);border:6px solid #7a4a22;border-radius:28px;padding:10px;margin-bottom:10px;text-align:center;box-shadow:inset 0 0 24px #0008}
+.pile{display:flex;flex-wrap:wrap;gap:5px;justify-content:center;align-items:center;min-height:62px}
+.mini{width:44px;height:60px;border-radius:6px;background:#fff6e8;color:#3a0d1f;border:2px solid #b8863b;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:9px;font-weight:700;animation:in .45s ease}
+.mini i{font-style:normal;font-size:18px}
+.center{border-block:1px dashed #ffffff55;margin:8px 0;padding:8px 0;min-height:216px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px}
+.center .card{cursor:default}
+.label{font-size:12px;opacity:.85;margin:2px}
+#banner{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:20px;pointer-events:none;opacity:0;z-index:10}
+#banner div{font:800 clamp(34px,11vw,64px)/1.2 Georgia,serif;color:#ffe3a3;text-shadow:0 4px 18px #000,0 0 30px #e0457b;overflow-wrap:anywhere}
+#banner.show{background:#12040ab8;animation:fade 2.2s ease forwards}
+#banner.show div{animation:grow 2.2s cubic-bezier(.2,1.4,.4,1) forwards}
+@keyframes fade{0%{opacity:0}12%,80%{opacity:1}100%{opacity:0}}
+@keyframes grow{0%{transform:scale(.2)}30%{transform:scale(1)}100%{transform:scale(1.15)}}
+.coins{display:inline-flex;flex-wrap:wrap;gap:4px;vertical-align:middle;margin-left:6px}
+.coin{width:24px;height:24px;border-radius:50%;border:2px solid #fff;color:transparent;font-size:13px;line-height:20px;text-align:center}
+.coin.full{background:#fff;color:#b8863b;box-shadow:0 0 8px #fff9}
+.coin.new{animation:coin 1s cubic-bezier(.2,1.6,.4,1) 2}
+@keyframes coin{0%{transform:scale(0) rotateY(0)}100%{transform:scale(1) rotateY(360deg)}}
+#banner.modal{opacity:1;pointer-events:auto;background:#12040af0;overflow:auto}
+#banner.modal div{font:inherit;color:#fbeee6;text-shadow:none;animation:none}
+#banner .duel{display:flex;gap:12px;justify-content:center;align-items:flex-start;margin:14px 0}
+#banner .duel .who{font:700 18px Georgia,serif;color:#ffe3a3;margin-bottom:8px;max-width:140px;overflow-wrap:anywhere}
+#banner .duel .card{font:12px system-ui,sans-serif;color:#3a0d1f;animation:in .6s ease;display:flex}
+#banner .duel .who,#banner .duel>div{animation:none}
+#banner h2{font:800 28px Georgia,serif;color:#ffe3a3}
+#banner button{max-width:240px}
+.owner{text-align:center;font-weight:700;color:#f2c879;margin-top:8px}
+.saved{display:flex;gap:8px}.saved button{text-align:left}.saved small{display:block;font-weight:400}
+.saved .del{width:54px;text-align:center}
+#exit{position:fixed;top:8px;right:8px;width:auto;margin:0;padding:7px 12px;font-size:13px;background:#8e2347;color:#fff;z-index:8}
+main{padding-top:34px}
 #log{font-size:13px;max-height:140px;overflow:auto;line-height:1.7}
 .note{background:#f2c879;color:#3a0d1f;font-weight:600}
 .code{font-size:34px;letter-spacing:6px;text-align:center;font-weight:800;color:#f2c879}
 </style>
 </head>
 <body>
+<button id="exit" hidden>Çıkış ✕</button>
 <main>
 <h1>💌 Aşk Mektubu</h1>
 <section id="lobby" class="box">
@@ -41,9 +73,11 @@ button:disabled{opacity:.4}
   <button id="join" class="alt">Odaya Katıl</button>
   <p id="status" style="margin-top:10px;text-align:center"></p>
 </section>
+<section id="games" class="box" hidden></section>
 <section id="game" hidden></section>
 </main>
 <div id="fly" class="back"></div>
+<div id="banner" aria-live="assertive"><div></div></div>
 
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script id="engine">
@@ -65,7 +99,7 @@ const Engine={
   const d=[];CARDS.forEach((c,v)=>{for(let i=0;i<c[3];i++)d.push(v)});
   for(let i=d.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[d[i],d[j]]=[d[j],d[i]]}
   Object.assign(s,{deck:d,aside:d.pop(),open:[d.pop(),d.pop(),d.pop()],hands:[[d.pop()],[d.pop()]],
-   piles:[[],[]],safe:[false,false],out:[false,false],turn:s.first,phase:'draw',ready:[false,false],winners:[],matchWinner:null});
+   piles:[[],[]],last:null,safe:[false,false],out:[false,false],turn:s.first,phase:'draw',ready:[false,false],winners:[],matchWinner:null});
   s.round++;s.log.push(`— ${s.round}. tur başladı. Başlayan: ${s.names[s.turn]} —`)
  },
  allowed(h){return h.includes(8)&&(h.includes(5)||h.includes(7))?[8]:h},
@@ -79,7 +113,7 @@ const Engine={
   }
   if(p!==s.turn)return;
   const o=1-p,h=s.hands[p],me=s.names[p],op=s.names[o];
-  const say=t=>s.log.push(t),tell=(to,text)=>s.events.push({to,type:'secret',text});
+  const say=t=>s.log.push(t),tell=(to,text)=>s.events.push({to,type:'secret',text}),show=(to,type,cards)=>s.events.push({to,type,cards});
   const fx=who=>s.events.push({to:1-who,type:'draw'});
   if(a.type==='draw'&&s.phase==='draw'){
    h.push(s.deck.pop());s.phase='play';fx(p);say(`${me} kart çekti.`);return;
@@ -96,15 +130,16 @@ const Engine={
   if(c===undefined||!this.allowed(h).includes(c))return;
   const blocked=s.safe[o];
   if(c===1&&!blocked&&!(Number.isInteger(a.guess)&&a.guess>=0&&a.guess<=9&&a.guess!==1))return;
-  h.splice(a.index,1);s.piles[p].push(c);say(`${me}, ${CARDS[c][0]} oynadı.`);
+  h.splice(a.index,1);s.piles[p].push(c);s.last={p,c,n:s.plays=(s.plays||0)+1};say(`${me}, ${CARDS[c][0]} oynadı.`);
   if([1,2,3,7].includes(c)&&blocked)say(`${op} korunuyor, kartın etkisi olmadı.`);
   else if(c===1){
    say(`${me} tahmin etti: ${CARDS[a.guess][0]}`);
    if(s.hands[o][0]===a.guess){say('Tahmin doğru!');this.kill(s,o)}else say('Tahmin yanlış.');
   }
-  else if(c===2)tell(p,`${op} elinde: ${CARDS[s.hands[o][0]][0]} (${s.hands[o][0]})`);
+  else if(c===2){const y=s.hands[o][0];show(p,'peek',[y]);tell(p,`${op} elinde: ${CARDS[y][0]} (${y})`)}
   else if(c===3){
    const x=h[0],y=s.hands[o][0];
+   const pair=p===0?[x,y]:[y,x];show(0,'baron',pair);show(1,'baron',pair);
    tell(p,`Sen: ${CARDS[x][0]} — ${op}: ${CARDS[y][0]}`);tell(o,`Sen: ${CARDS[y][0]} — ${me}: ${CARDS[x][0]}`);
    if(x===y)say('Eşitlik, kimse elenmedi.');else this.kill(s,x<y?p:o);
   }
@@ -144,7 +179,7 @@ const Engine={
  // Her oyuncuya yalnızca görmesi gereken bilgi gönderilir
  view(s,p){const o=1-p;return{me:p,names:s.names,tokens:s.tokens,round:s.round,turn:s.turn,phase:s.phase,
   hand:s.hands[p],allowed:this.allowed(s.hands[p]),oppCount:s.hands[o].length,oppHand:s.phase==='end'?s.hands[o]:null,
-  deck:s.deck.length,open:s.open,piles:s.piles,safe:s.safe,winners:s.winners,matchWinner:s.matchWinner,ready:s.ready[p],log:s.log.slice(-30)}}
+  deck:s.deck.length,open:s.open,piles:s.piles,last:s.last,safe:s.safe,winners:s.winners,matchWinner:s.matchWinner,ready:s.ready[p],log:s.log.slice(-30)}}
 };
 </script>
 <script>
@@ -152,49 +187,121 @@ const Engine={
 const $=id=>document.getElementById(id);
 const esc=t=>String(t).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const PREFIX='askmektubu-v1-';
-let peer,conn,state,view,isHost=false,sel=null,notes=[],myName,online=false;
-let token;try{token=sessionStorage.lt||(sessionStorage.lt=Math.random().toString(36).slice(2))}catch(e){token=Math.random().toString(36).slice(2)}
+let peer,conn,state,view,isHost=false,sel=null,notes=[],myName,online=false,room=null,seen=0;
+const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}};
+const store=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
+const token=load('lt_token',null)||Math.random().toString(36).slice(2);store('lt_token',token);
 let guestToken=null;
 const status=t=>$('status').textContent=t;
 
+// ---------- KAYITLI OYUNLAR ----------
+const games=()=>load('lt_games',{});
+function forget(code){const g=games();delete g[code];store('lt_games',g);listGames()}
+function save(){
+ if(!room)return;
+ if(view&&view.matchWinner!==null)return forget(room);
+ const g=games();
+ g[room]={host:isHost,name:myName,opp:view?view.names[1-view.me]:null,notes,round:view?view.round:0,state:isHost?state:null,guestToken,time:Date.now()};
+ store('lt_games',g);
+}
+function listGames(){
+ const list=Object.entries(games()).sort((a,b)=>b[1].time-a[1].time);
+ $('games').hidden=!list.length;
+ $('games').innerHTML='<b>Açık oyunlar</b>'+list.map(([c,g])=>`<div class="saved"><button data-resume="${esc(c)}">${g.opp?esc(g.opp)+' ile':'Rakip bekleniyor'}<small>${esc(c)} · ${g.host?'Kurucu':'Misafir'}${g.round?' · Tur '+g.round:''}</small></button><button class="alt del" data-del="${esc(c)}" aria-label="Oyunu sil">✕</button></div>`).join('');
+}
+$('games').onclick=e=>{
+ const b=e.target.closest('button');if(!b)return;
+ if(b.dataset.del){if(confirm('Bu oyun silinsin mi?'))forget(b.dataset.del)}
+ else if(!room)resume(b.dataset.resume);
+};
+function enter(code,host){
+ room=code;isHost=host;$('create').disabled=$('join').disabled=true;$('games').hidden=true;$('exit').hidden=false;
+}
+function leave(){room=null;location.reload()}
+$('exit').onclick=()=>{
+ if(!confirm('Oyundan çıkılsın mı? Bu oyun silinecek.'))return;
+ if(conn&&conn.open)conn.send({type:'bye'});
+ const code=room;room=null;forget(code);setTimeout(leave,300);
+};
+function opponentLeft(){const code=room;room=null;forget(code);alert('Rakip oyundan çıktı.');leave()}
+
+// ---------- BAĞLANTI ----------
 function start(host){
  if(!window.Peer)return status('Bağlantı kütüphanesi yüklenemedi. İnterneti kontrol et.');
  myName=$('name').value.trim()||(host?'Kurucu':'Misafir');
  const code=host?Array.from({length:6},()=>'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[Math.random()*32|0]).join(''):$('code').value.trim().toUpperCase();
  if(code.length!==6)return status('6 haneli oda kodunu yaz.');
- isHost=host;$('create').disabled=$('join').disabled=true;status('Bağlanıyor...');
- peer=host?new Peer(PREFIX+code):new Peer();
- peer.on('open',()=>{
-  if(host){$('status').innerHTML=`Bu kodu arkadaşına gönder:<div class="code">${code}</div>Rakip bekleniyor...`}
-  else dial(code);
+ const old=games()[code];if(!host&&old)return resume(code);
+ enter(code,host);save();open_();
+}
+function resume(code){
+ const g=games()[code];if(!g)return;
+ if(!window.Peer)return status('Bağlantı kütüphanesi yüklenemedi. İnterneti kontrol et.');
+ enter(code,g.host);myName=g.name;notes=g.notes||[];state=g.state;guestToken=g.guestToken;
+ if(isHost&&state){view=Engine.view(state,0);render()}
+ open_();
+}
+function open_(){
+ status('Bağlanıyor...');
+ const p=peer=isHost?new Peer(PREFIX+room):new Peer();
+ p.on('open',()=>{
+  if(!isHost)dial();
+  else if(!state)$('status').innerHTML=`Bu kodu arkadaşına gönder:<div class="code">${esc(room)}</div>Rakip bekleniyor...`;
  });
- peer.on('connection',c=>{if(isHost)accept(c)});
- peer.on('disconnected',()=>{if(!peer.destroyed)setTimeout(()=>!peer.destroyed&&peer.reconnect(),2000)});
- peer.on('error',e=>{
-  if(!view){status(e.type==='peer-unavailable'?'Oda bulunamadı.':'Bağlantı hatası: '+e.type);if(!state){peer.destroy();$('create').disabled=$('join').disabled=false}}
+ p.on('connection',c=>{if(isHost)accept(c)});
+ p.on('disconnected',()=>setTimeout(()=>{if(!p.destroyed&&p.disconnected)p.reconnect()},2000));
+ p.on('error',e=>{
+  if(e.type==='peer-unavailable')return status('Rakip şu an sayfada değil, bekleniyor...');
+  status('Bağlantı hatası, tekrar deneniyor...');
+  // Sayfa yeni kapandıysa oda kimliği kısa süre dolu görünebilir
+  if(p.destroyed&&room)setTimeout(()=>{if(peer===p&&room)open_()},3000);
  });
 }
 function accept(c){
  c.on('data',m=>{
   if(m.type==='hello'){
    if(guestToken&&guestToken!==m.token){c.send({type:'full'});return}
-   guestToken=m.token;conn=c;online=true;
+   guestToken=m.token;conn=c;online=true;seen=Date.now();
    if(!state)state=Engine.create([myName,String(m.name).slice(0,14)]);
-   state.events=[];publish();
-  }else if(c===conn&&m.type==='act'){Engine.act(state,1,m.action);publish()}
+   state.events=[];publish();return;
+  }
+  if(c!==conn)return;
+  seen=Date.now();
+  if(m.type==='act'){Engine.act(state,1,m.action);publish()}
+  else if(m.type==='bye')opponentLeft();
+  else if(!online){online=true;publish()}
  });
  c.on('close',()=>{if(c===conn){online=false;render()}});
 }
-function dial(code){
- const c=conn=peer.connect(PREFIX+code,{reliable:true});
- const timer=setTimeout(()=>{if(!c.open&&!view)status('Bağlanılamadı. Aynı Wi-Fi veya farklı bir ağ dene.')},15000);
- c.on('open',()=>{clearTimeout(timer);online=true;c.send({type:'hello',name:myName,token})});
+let dialed=0;
+function dial(){
+ if(!peer||peer.destroyed||peer.disconnected)return;
+ dialed=Date.now();
+ if(conn)try{conn.close&&conn.close()}catch(e){}
+ const c=conn=peer.connect(PREFIX+room,{reliable:true});
+ c.on('open',()=>{if(c===conn)c.send({type:'hello',name:myName,token})});
  c.on('data',m=>{
-  if(m.type==='full')return status('Oda dolu.');
-  if(m.type==='state')receive(m.view,m.events);
+  if(c!==conn)return;
+  seen=Date.now();
+  if(m.type==='full'){const code=room;room=null;forget(code);alert('Oda dolu.');leave()}
+  else if(m.type==='bye')opponentLeft();
+  else if(m.type==='state'){online=true;receive(m.view,m.events)}
+  else if(!online&&view){online=true;render()}
  });
- c.on('close',()=>{online=false;render();setTimeout(()=>{if(conn===c&&view)dial(code)},3000)});
+ c.on('close',()=>{if(c===conn){online=false;render()}});
 }
+function check(){
+ if(!room||!peer)return;
+ if(conn&&conn.open)conn.send({type:'ping'});
+ if(online&&Date.now()-seen>12000){online=false;render()}
+ if(!isHost&&!online&&Date.now()-dialed>8000)dial();
+}
+setInterval(check,3000);
+document.addEventListener('visibilitychange',()=>{
+ if(document.visibilityState!=='visible'){save();return}
+ if(peer&&!peer.destroyed&&peer.disconnected)peer.reconnect();
+ seen=Date.now();check();
+});
 function publish(){
  const ev=state.events;state.events=[];
  if(conn&&conn.open)conn.send({type:'state',view:Engine.view(state,1),events:ev.filter(e=>e.to===1)});
@@ -205,22 +312,60 @@ function send(action){
  if(isHost){Engine.act(state,0,action);publish()}
  else if(conn&&conn.open)conn.send({type:'act',action});
 }
+const queue=[];let showing=false;
+function announce(t){queue.push(t);if(!showing)nextBanner()}
+function nextBanner(){
+ const b=$('banner'),t=queue.shift();b.className='';showing=!!t;if(!t)return;
+ const modal=typeof t!=='string';
+ b.firstElementChild.innerHTML=modal?t.html+'<button id="close">Tamam</button>':t;void b.offsetWidth;b.className=modal?'modal':'show';
+ if(modal)$('close').onclick=nextBanner;else setTimeout(nextBanner,2200);
+}
+const staticCard=c=>face(c,-1).replace(/^<button/,'<span').replace(/<\/button>$/,'</span>');
+const owned=(name,c)=>`<div><div class="who">${esc(name)}</div>${staticCard(c)}</div>`;
+function reveal(v,e){
+ const me=v.me,o=1-me;
+ if(e.type==='peek')return{html:`<h2>🙏 Rahip</h2><div class="duel">${owned(v.names[o],e.cards[0])}</div>`};
+ const a=e.cards[me],b=e.cards[o],result=a===b?'Eşitlik, kimse elenmedi':a>b?'Sen kazandın!':`${esc(v.names[o])} kazandı`;
+ return{html:`<h2>⚔️ Baron</h2><div class="duel">${owned(v.names[me],a)}${owned(v.names[o],b)}</div><h2>${result}</h2>`};
+}
+function effects(old,v,events){
+ const o=1-v.me,l=v.last;
+ if(l&&l.p===o&&(!old||!old.last||old.last.n!==l.n))announce(`${CARDS[l.c][1]}<br>${esc(v.names[o])}<br>${CARDS[l.c][0]} oynadı!`);
+ events.filter(e=>e.cards).forEach(e=>announce(reveal(v,e)));
+ if(v.phase==='end'&&(!old||old.phase!=='end')){
+  const w=v.matchWinner,both=w===null&&v.winners.length>1;
+  if(both)announce('🤝<br>Tur berabere!');
+  else{const k=w===null?v.winners[0]:w,what=w===null?'turu':'OYUNU';
+   announce(`${w===null?'🎉':'🏆'}<br>${k===v.me?`Sen ${what} kazandın!`:`${esc(v.names[k])}<br>${what} kazandı!`}`)}
+ }
+}
+let gained=[0,0];
+const coins=(v,i)=>`<span class="coins" role="img" aria-label="${v.tokens[i]} jeton">${Array.from({length:Math.max(6,v.tokens[i])},(_,k)=>`<span class="coin${k<v.tokens[i]?' full':''}${k<v.tokens[i]&&k>=v.tokens[i]-gained[i]?' new':''}">★</span>`).join('')}</span>`;
 function receive(v,events){
+ effects(view,v,events);
+ if(view){const d=v.tokens.map((t,i)=>Math.max(0,t-view.tokens[i]));if(d[0]||d[1])gained=d;else if(v.round!==view.round)gained=[0,0]}
  if(view&&v.round!==view.round)notes=[];
  view=v;sel=null;
- events.forEach(e=>{if(e.type==='secret')notes.push(e.text);else fly('up')});
- render();
+ events.forEach(e=>{if(e.type==='secret')notes.push(e.text);else if(e.type==='draw')fly('up')});
+ save();render();
 }
 function fly(dir){const f=$('fly');f.className='back';void f.offsetWidth;f.className='back '+dir;navigator.vibrate&&navigator.vibrate(40)}
 const face=(v,i,cls='')=>`<button class="card ${cls}" data-i="${i}"><span class="v">${v}</span><i>${CARDS[v][1]}</i><b>${CARDS[v][0]}</b><span>${CARDS[v][2]}</span></button>`;
+const mini=a=>a.map(v=>`<div class="mini"><b>${v}</b><i>${CARDS[v][1]}</i>${CARDS[v][0]}</div>`).join('')||'<span class="label">Henüz kart yok</span>';
+function table(v){
+ const o=1-v.me,l=v.last;
+ return `<div class="table"><div class="label">${esc(v.names[o])} · attığı kartlar</div><div class="pile">${mini(v.piles[o])}</div>
+ <div class="center">${l?`<div class="label">${l.p===v.me?'Sen oynadın':esc(v.names[l.p])+' oynadı'}</div>${face(l.c,-1).replace(/^<button/,'<div').replace(/<\/button>$/,'</div>')}`:'<span class="label">Masada henüz kart yok</span>'}</div>
+ <div class="pile">${mini(v.piles[v.me])}</div><div class="label">Senin attıkların</div></div>`;
+}
 const chips=a=>a.map(v=>`<span class="chip">${v} ${CARDS[v][0]}</span>`).join('')||'<span class="chip">—</span>';
 
 function render(){
  if(!view)return;
  const v=view,me=v.me,o=1-me,mine=v.turn===me&&v.phase!=='end';
- $('lobby').hidden=true;const g=$('game');g.hidden=false;
+ $('lobby').hidden=true;$('games').hidden=true;const g=$('game');g.hidden=false;
  let panel='';
- if(!online)panel='<div class="box note">Rakibin bağlantısı koptu, bekleniyor...</div>';
+ if(!online)panel='<div class="box note">Rakip şu an bağlı değil, dönmesi bekleniyor...</div>';
  else if(v.phase==='end'){
   const title=v.matchWinner!==null?`🏆 Oyunu ${esc(v.names[v.matchWinner])} kazandı!`:`Tur: ${v.winners.map(i=>esc(v.names[i])).join(' ve ')} kazandı`;
   panel=`<div class="box"><b>${title}</b><p>Rakibin eli: ${chips(v.oppHand)}</p><button data-do="next" ${v.ready?'disabled':''}>${v.ready?'Rakip bekleniyor':v.matchWinner!==null?'Yeni Oyun':'Sonraki Tur'}</button></div>`;
@@ -236,12 +381,13 @@ function render(){
   else panel=`<button data-do="play">${CARDS[c][0]} oyna</button>`;
  }
  g.innerHTML=`
- <div class="box"><b>${esc(v.names[o])}</b> ❤️ ${v.tokens[o]}/6 ${v.safe[o]?'🛡️':''}
-  <div class="row" style="margin:8px">${'<span class="back"></span>'.repeat(v.oppCount)}</div>${chips(v.piles[o])}</div>
- <div class="box">Tur ${v.round} · Deste: ${v.deck}<br>Açık ayrılanlar: ${chips(v.open)}</div>
  ${notes.map(n=>`<div class="box note">🔒 ${esc(n)}</div>`).join('')}
- <div class="box"><b>${esc(v.names[me])}</b> ❤️ ${v.tokens[me]}/6 ${v.safe[me]?'🛡️':''}<br>${chips(v.piles[me])}
-  <div class="row" style="margin-top:10px">${v.hand.map((c,i)=>face(c,i,i===sel?'sel':'')).join('')}</div></div>
+ <div class="box"><b>${esc(v.names[o])}</b> ${coins(v,o)} ${v.safe[o]?'🛡️':''}
+  <div class="owner">${esc(v.names[o])}</div><div class="row" style="margin:8px">${'<span class="back"></span>'.repeat(v.oppCount)}</div></div>
+ <div class="box">Tur ${v.round} · Deste: ${v.deck}<br>Açık ayrılanlar: ${chips(v.open)}</div>
+ ${table(v)}
+ <div class="box"><b>${esc(v.names[me])}</b> ${coins(v,me)} ${v.safe[me]?'🛡️':''}
+  <div class="owner">${esc(v.names[me])}</div><div class="row" style="margin-top:10px">${v.hand.map((c,i)=>face(c,i,i===sel?'sel':'')).join('')}</div></div>
  ${panel}
  <div class="box" id="log" style="margin-top:10px">${v.log.slice().reverse().map(esc).join('<br>')}</div>`;
 }
@@ -264,7 +410,8 @@ $('game').onclick=e=>{
 };
 $('create').onclick=()=>start(true);
 $('join').onclick=()=>start(false);
-addEventListener('beforeunload',e=>{if(view)e.preventDefault()});
+addEventListener('pagehide',save);
+listGames();
 </script>
 </body>
 </html>
